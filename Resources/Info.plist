@@ -4,30 +4,30 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>vi</string>
+	<key>CFBundleDisplayName</key>
+	<string>Dấu</string>
 	<key>CFBundleExecutable</key>
+	<string>Dau</string>
+	<key>CFBundleIconFile</key>
 	<string>Dau</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.tranlynhathao.Dau</string>
 	<key>CFBundleName</key>
 	<string>Dấu</string>
-	<key>CFBundleDisplayName</key>
-	<string>Dấu</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>0.1.1</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
-	<key>CFBundleIconFile</key>
-	<string>Dau</string>
+	<string>2</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
-	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 tranlynhathao. MIT License.</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 tranlynhathao. MIT License.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

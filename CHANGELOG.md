@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-08
 
 - Keys are handled on a thread of their own at the highest priority, so an open menu or an app switch never delays a key.
-- The Telex engine works out each word once per key (about 3 times faster: 6.5 → 2.2 µs per key).
+- The Telex engine works out each word once per key: engine time per key about 3 times lower (6.5 → 2.2 µs, measured by `dau bench`, not including event delivery).
 - Fixes in terminals and code editors skip the empty character OpenKey types for browser suggestion boxes: two events fewer per fix.
 - Memory: the menu is built only while open; Dấu uses about 12 MB, close to an empty menu bar app (11 MB).
 - `dau bench` measures the time per key press.

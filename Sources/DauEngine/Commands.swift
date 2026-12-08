@@ -21,7 +21,6 @@ public enum Command: String, CaseIterable, Sendable {
     case release
     /// Read ~/.config/dau again.
     case reload
-    /// Source builds only: swap in an update waiting as Dau.app.new, start it, quit this copy.
-    /// Release builds ignore it.
-    case restart
+    /// Quit the app (scripts/install.sh, before copying a new build in).
+    case quit
 }

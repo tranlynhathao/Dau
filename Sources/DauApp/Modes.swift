@@ -65,10 +65,8 @@ final class Modes: NSObject, @unchecked Sendable {
             show()
         case .reload:
             english = EnglishWords.load()
-        case .restart:
-            #if !DAU_RELEASE
-                restartWithStagedBuild()
-            #endif
+        case .quit:
+            NSApp.terminate(nil)
         case nil: break
         }
     }
@@ -125,39 +123,6 @@ final class Modes: NSObject, @unchecked Sendable {
     @objc func chooseOld() { setOrthography(.old) }
     @objc func chooseModern() { setOrthography(.modern) }
     @objc func quit() { NSApp.terminate(nil) }
-
-    #if !DAU_RELEASE
-        /// Source builds (scripts/install.sh): swap in Dau.app.new if it is a validly signed Dấu,
-        /// then start it through Launch Services so it keeps its own Accessibility grant.
-        private func restartWithStagedBuild() {
-            let fm = FileManager.default
-            let current = Bundle.main.bundleURL
-            let staged = current.deletingLastPathComponent().appendingPathComponent("Dau.app.new")
-            guard fm.fileExists(atPath: staged.path) else { return }
-            guard Bundle(url: staged)?.bundleIdentifier == Bundle.main.bundleIdentifier,
-                Self.validlySigned(staged)
-            else {
-                try? fm.removeItem(at: staged)
-                return
-            }
-            guard (try? fm.replaceItemAt(current, withItemAt: staged)) != nil else { return }
-            let config = NSWorkspace.OpenConfiguration()
-            config.createsNewApplicationInstance = true
-            NSWorkspace.shared.openApplication(at: current, configuration: config) { _, _ in
-                DispatchQueue.main.async { NSApp.terminate(nil) }
-            }
-        }
-
-        private static func validlySigned(_ url: URL) -> Bool {
-            var code: SecStaticCode?
-            guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code else { return false }
-            var requirement: SecRequirement?
-            let text = "identifier \"com.tranlynhathao.Dau\"" as CFString
-            guard SecRequirementCreateWithString(text, [], &requirement) == errSecSuccess else { return false }
-            let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode)
-            return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
-        }
-    #endif
 
     @objc func toggleLog() {
         Log.shared.set(!Log.shared.on)

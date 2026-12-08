@@ -88,9 +88,11 @@ Cần Xcode 16 (Swift 5.10 trở lên) và macOS 13 trở lên.
 
 ```sh
 swift test               # bộ test của lõi Telex
-scripts/install.sh       # build và cài vào ~/Applications, lệnh dau vào ~/.local/bin
+scripts/install.sh       # build và cài vào ~/Applications, lệnh dau vào ~/.local/bin (*)
 scripts/package.sh 0.1.0 # tạo dist/Dau.zip, dist/Dau.dmg (universal)
 ```
+
+(*) Bản build bằng `install.sh` được ký sao cho macOS giữ quyền Accessibility sau mỗi lần build lại. Đổi lại, bất kỳ app nào ký cùng bundle id cũng khớp với quyền đó. Vì vậy chỉ dùng cách này trên máy của chính bạn; bản phát hành dùng chữ ký gắn với đúng bản build.
 
 Cấu trúc:
 

@@ -9,8 +9,7 @@ release=false
 [ "${1:-}" = "--release" ] && release=true
 
 if $release; then
-  # DAU_RELEASE leaves out what only source builds need (the in-place update swap).
-  arch=(--arch arm64 --arch x86_64 -Xswiftc -DDAU_RELEASE)
+  arch=(--arch arm64 --arch x86_64)
 else
   arch=()
 fi
@@ -35,7 +34,8 @@ if $release; then
   codesign --force --sign - --timestamp=none "$app"
 else
   # Local builds: the requirement names only the bundle id, so the Accessibility grant survives
-  # rebuilds on this Mac.
+  # rebuilds on this Mac. The trade-off: any app signed with this bundle id would match it too,
+  # so use release builds (scripts/package.sh) for anything you hand to someone else.
   codesign --force --sign - --timestamp=none "$app/Contents/Resources/bin/dau"
   codesign --force --sign - --timestamp=none \
     -r='designated => identifier "com.tranlynhathao.Dau"' "$app"

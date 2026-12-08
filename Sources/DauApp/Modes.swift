@@ -4,7 +4,7 @@ import ServiceManagement
 
 /// Vietnamese or English, remembered per application; the menu bar letter; settings.
 /// Used on the main thread only.
-final class Modes: NSObject, @unchecked Sendable {
+final class Modes: NSObject, NSMenuDelegate, @unchecked Sendable {
     static let shared = Modes()
 
     private let defaults = UserDefaults.standard
@@ -15,6 +15,8 @@ final class Modes: NSObject, @unchecked Sendable {
     private(set) var orthography: Orthography
     private(set) var english = EnglishWords.load()
     private var item: NSStatusItem?
+    private var shownTitle = ""
+    private var savedMode = ""
     /// Accessibility access is still missing.
     var waiting = false { didSet { show() } }
 
@@ -65,6 +67,7 @@ final class Modes: NSObject, @unchecked Sendable {
             show()
         case .reload:
             english = EnglishWords.load()
+            publish()
         case .quit:
             NSApp.terminate(nil)
         case nil: break
@@ -73,13 +76,25 @@ final class Modes: NSObject, @unchecked Sendable {
 
     // MARK: Menu bar
 
+    /// Called on every app switch, so it only touches what changed. The menu is built when it
+    /// opens and emptied when it closes: nothing of it stays in memory in between.
     func show() {
-        defaults.set(vietnamese ? "vi" : "en", forKey: "mode")
+        publish()
+        let mode = vietnamese ? "vi" : "en"
+        if mode != savedMode {
+            savedMode = mode
+            defaults.set(mode, forKey: "mode")
+        }
         if item == nil {
             item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            let menu = NSMenu()
+            menu.delegate = self
+            item?.menu = menu
         }
         let letter = waiting ? "!" : vietnamese ? "V" : held ? "e" : "E"
         let title = Log.shared.on ? letter + "•" : letter
+        guard title != shownTitle else { return }
+        shownTitle = title
         item?.button?.attributedTitle = NSAttributedString(
             string: title,
             attributes: [.font: NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold)])
@@ -87,11 +102,32 @@ final class Modes: NSObject, @unchecked Sendable {
             waiting
             ? "Dấu cần quyền Accessibility"
             : vietnamese ? "Dấu: tiếng Việt (⌥. để đổi)" : "Dấu: tiếng Anh (⌥. để đổi)"
-        item?.menu = makeMenu()
     }
 
-    private func makeMenu() -> NSMenu {
-        let menu = NSMenu()
+    /// Hands the typing thread what it needs, in one piece.
+    private func publish() {
+        Typist.shared.update(
+            Typist.Settings(
+                vietnamese: vietnamese, orthography: orthography, english: english,
+                app: app, spacer: !Self.noSuggestionBox.contains(app), logging: Log.shared.on))
+    }
+
+    /// Apps with no inline suggestion that could take a backspace (terminals, code editors,
+    /// Spotlight): fixes there skip the empty character and its extra backspace.
+    static let noSuggestionBox: Set<String> = [
+        "com.mitchellh.ghostty", "com.apple.Terminal", "com.googlecode.iterm2",
+        "com.github.wez.wezterm", "org.alacritty", "net.kovidgoyal.kitty", "dev.warp.Warp-Stable",
+        "co.zeit.hyper", "com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92", "dev.zed.Zed",
+        "com.apple.dt.Xcode", "com.sublimetext.4", "com.apple.Spotlight",
+    ]
+
+    func menuNeedsUpdate(_ menu: NSMenu) { fill(menu) }
+    func menuDidClose(_ menu: NSMenu) {
+        DispatchQueue.main.async { menu.removeAllItems() }
+    }
+
+    private func fill(_ menu: NSMenu) {
+        menu.removeAllItems()
         func add(_ title: String, _ action: Selector, on: Bool = false) {
             let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
             i.target = self
@@ -115,7 +151,6 @@ final class Modes: NSObject, @unchecked Sendable {
         menu.addItem(.separator())
         add("Giới thiệu Dấu", #selector(about))
         add("Thoát Dấu", #selector(quit))
-        return menu
     }
 
     @objc func chooseVietnamese() { set(vietnamese: true) }

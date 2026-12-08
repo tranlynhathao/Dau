@@ -10,9 +10,12 @@ final class Log: @unchecked Sendable {
     static let url = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/Dau/keys.log")
 
+    /// Main thread.
     private(set) var on = false
-    private var handle: FileHandle?
     private var timer: Timer?
+    /// The file is written on a queue of its own, never on the typing thread.
+    private let queue = DispatchQueue(label: "Dấu log", qos: .utility)
+    private var handle: FileHandle?  // queue only
 
     init() {
         // A log left from an earlier run is never resumed silently.
@@ -22,12 +25,14 @@ final class Log: @unchecked Sendable {
     func set(_ on: Bool) {
         timer?.invalidate()
         timer = nil
-        try? handle?.close()
-        handle = nil
-        self.on = false
-        try? FileManager.default.removeItem(at: Self.url)
-        guard on, open() else { return }
-        self.on = true
+        let opened = queue.sync { () -> Bool in
+            try? handle?.close()
+            handle = nil
+            try? FileManager.default.removeItem(at: Self.url)
+            return on && open()
+        }
+        self.on = opened
+        guard opened else { return }
         timer = Timer.scheduledTimer(withTimeInterval: Self.limit, repeats: false) { _ in
             Log.shared.set(false)
             Modes.shared.show()
@@ -49,10 +54,12 @@ final class Log: @unchecked Sendable {
         }
     }
 
-    func write(key: Key, edit: Edit, shown: String) {
-        guard on, let handle else { return }
-        let time = String(format: "%.3f", Date().timeIntervalSince1970)
-        let line = "\(time)\t\(Modes.shared.app)\t\(key)\t\(edit)\t\(shown)\n"
-        try? handle.write(contentsOf: Data(line.utf8))
+    func write(key: Key, edit: Edit, shown: String, app: String) {
+        let time = Date().timeIntervalSince1970
+        queue.async {
+            guard let handle = self.handle else { return }
+            let line = "\(String(format: "%.3f", time))\t\(app)\t\(key)\t\(edit)\t\(shown)\n"
+            try? handle.write(contentsOf: Data(line.utf8))
+        }
     }
 }

@@ -64,6 +64,7 @@ dau vi | en | toggle   đổi chế độ cho ứng dụng đang dùng
 dau hold | release     tạm gõ tiếng Anh rồi trả lại (Neovim normal mode)
 dau reload             đọc lại ~/.config/dau/english.txt
 dau status             vi / en
+dau bench              đo thời gian xử lý mỗi phím
 dau type <phím>        in ra chữ mà các phím Telex tạo thành
 dau sim <phím>         mô phỏng gõ vào một ô chữ; < là xoá lùi
 ```

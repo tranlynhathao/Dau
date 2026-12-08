@@ -1,9 +1,14 @@
 import AppKit
 import Carbon
 import DauEngine
+import os
 
 /// Watches the keyboard and types straight into the focused application: letters go through
 /// untouched, and a key that changes the word deletes only what differs and types the new part.
+///
+/// Keys are handled on a thread of their own at the highest priority, so a busy main thread
+/// (the menu open, an app switch) never holds a key back. The main thread talks to it only
+/// through `update` and `reset`, which leave a note under a lock for the next key to pick up.
 final class Typist: @unchecked Sendable {
     static let shared = Typist()
 
@@ -11,12 +16,34 @@ final class Typist: @unchecked Sendable {
     static let marker: Int64 = 0x4441_5531
     private static let backspaceKey: CGKeyCode = 51
 
+    /// What the typing thread needs from the rest of the app.
+    struct Settings {
+        var vietnamese = true
+        var orthography = Orthography.old
+        var english = EnglishWords()
+        var app = ""
+        /// Type an empty character before backspaces (apps with a suggestion box).
+        var spacer = true
+        var logging = false
+    }
+
+    /// Notes from the main thread, read by the typing thread before each event.
+    private struct Inbox {
+        var settings: Settings?
+        var reset = false
+        /// The selected input source is a plain keyboard layout (ABC, US…). With Pinyin,
+        /// Apple's Vietnamese or any other input method selected, Dấu stays out of the way.
+        var layoutSelected = true
+    }
+    private let inbox = OSAllocatedUnfairLock(initialState: Inbox())
+
+    // Typing thread only.
     private var typer = DirectTyper()
-    private var tap: CFMachPort?
-    private let source = CGEventSource(stateID: .privateState)
-    /// The selected input source is a plain keyboard layout (ABC, US…). With Pinyin, Apple's
-    /// Vietnamese or any other input method selected, Dấu stays out of the way.
+    private var settings = Settings()
     private var layoutSelected = true
+    private let source = CGEventSource(stateID: .privateState)
+
+    private var tap: CFMachPort?
 
     private static let ending: Set<Int64> = [
         36, 76, 48, 53, 123, 124, 125, 126, 115, 119, 116, 121, 117,
@@ -41,8 +68,15 @@ final class Typist: @unchecked Sendable {
         else { return false }
         self.tap = tap
         let loop = CFMachPortCreateRunLoopSource(nil, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), loop, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        let thread = Thread {
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), loop, .commonModes)
+            CGEvent.tapEnable(tap: tap, enable: true)
+            CFRunLoopRun()
+        }
+        thread.name = "Dấu keys"
+        thread.qualityOfService = .userInteractive
+        thread.stackSize = 1 << 19
+        thread.start()
 
         updateLayout()
         DistributedNotificationCenter.default().addObserver(
@@ -59,21 +93,46 @@ final class Typist: @unchecked Sendable {
         return true
     }
 
-    func reset() { typer.reset() }
+    /// Forget the word being typed (from the main thread: app switch, mode change).
+    func reset() { inbox.withLock { $0.reset = true } }
+
+    func update(_ settings: Settings) { inbox.withLock { $0.settings = settings } }
 
     private func updateLayout() {
         guard let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
             let raw = TISGetInputSourceProperty(current, kTISPropertyInputSourceType)
         else { return }
         let type = Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
-        layoutSelected = type == (kTISTypeKeyboardLayout as String)
-        typer.reset()
+        let selected = type == (kTISTypeKeyboardLayout as String)
+        inbox.withLock {
+            $0.layoutSelected = selected
+            $0.reset = true
+        }
+    }
+
+    /// Takes in what the main thread left; costs one uncontended lock per event.
+    private func readInbox() {
+        let note = inbox.withLock { box -> Inbox in
+            let note = box
+            box.settings = nil
+            box.reset = false
+            return note
+        }
+        if note.reset { typer.reset() }
+        layoutSelected = note.layoutSelected
+        if let s = note.settings {
+            if s.orthography != settings.orthography { typer.composer.telex.orthography = s.orthography }
+            typer.composer.english = s.english
+            settings = s
+        }
+        typer.vietnamese = layoutSelected && settings.vietnamese
     }
 
     private func handle(_ proxy: CGEventTapProxy, _ type: CGEventType, _ event: CGEvent)
         -> Unmanaged<CGEvent>?
     {
         let pass = Unmanaged.passUnretained(event)
+        readInbox()
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
@@ -91,14 +150,9 @@ final class Typist: @unchecked Sendable {
         let flags = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
         if code == 47, flags == .maskAlternate {  // ⌥.
             typer.reset()
-            Modes.shared.toggle()
+            DispatchQueue.main.async { Modes.shared.toggle() }
             return nil
         }
-        let modes = Modes.shared
-        typer.vietnamese = layoutSelected && modes.vietnamese
-        typer.composer.telex.orthography = modes.orthography
-        typer.composer.english = modes.english
-
         let key: Key
         if !flags.intersection([.maskCommand, .maskControl, .maskAlternate]).isEmpty {
             key = .shortcut
@@ -115,15 +169,16 @@ final class Typist: @unchecked Sendable {
         }
 
         let edit = typer.handle(key)
-        Log.shared.write(key: key, edit: edit, shown: typer.shown)
+        if settings.logging { Log.shared.write(key: key, edit: edit, shown: typer.shown, app: settings.app) }
         switch edit {
         case .pass:
             return pass
         case .replace(var delete, var insert, let thenPass):
-            // The same order OpenKey uses (with its "fix recommend browser" option on, as the
-            // user has it): an empty character first, so a suggestion box cannot take the
-            // first backspace; then the backspaces; then the new text in one event.
-            if delete > 0, modes.app != "com.apple.Spotlight" {
+            // The same order OpenKey uses (with its "fix recommend browser" option on): an empty
+            // character first, so a suggestion box cannot take the first backspace; then the
+            // backspaces; then the new text in one event. Terminals and editors have no such
+            // box, so there it is two events fewer per fix.
+            if delete > 0, settings.spacer {
                 postText("\u{202F}", proxy)
                 delete += 1
             }

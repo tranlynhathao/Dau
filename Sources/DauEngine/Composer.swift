@@ -2,7 +2,7 @@ import Foundation
 
 /// The word being typed: its keys, what they show, and what is written when it ends.
 public struct Composer: Sendable {
-    public var telex: Telex
+    public var telex: Telex { didSet { refresh() } }
     public var english: EnglishWords
     /// Keys of the word so far. In literal mode they are the text itself.
     public private(set) var keys: [Character] = []
@@ -12,6 +12,11 @@ public struct Composer: Sendable {
     /// once the second s cancels the tone, and is written "pass").
     public private(set) var typed: [Character] = []
 
+    /// What is shown while typing: worked out once per key, when the keys change.
+    public private(set) var text = ""
+    /// Telex's state after `keys` (when not literal), so the next key is one step.
+    private var state = Telex.State()
+
     public init(telex: Telex = Telex(), english: EnglishWords = EnglishWords()) {
         self.telex = telex
         self.english = english
@@ -19,9 +24,14 @@ public struct Composer: Sendable {
 
     public var isEmpty: Bool { keys.isEmpty }
 
-    /// What is shown while typing.
-    public var text: String {
-        literal ? String(keys) : telex.compose(keys).text
+    private mutating func refresh() {
+        if literal {
+            text = String(keys)
+            return
+        }
+        state = Telex.State()
+        for k in keys { telex.step(&state, k) }
+        text = telex.finish(state).text
     }
 
     /// What is written when the word ends: the keys themselves for a known English word.
@@ -32,19 +42,21 @@ public struct Composer: Sendable {
 
     public mutating func type(_ c: Character) {
         typed.append(c)
+        keys.append(c)
         if literal {
-            keys.append(c)
+            text.append(c)
             return
         }
-        keys.append(c)
-        if telex.compose(keys).escaped {
+        telex.step(&state, c)
+        let result = telex.finish(state)
+        text = result.text
+        if result.escaped {
             // Keep what is shown, and stop changing it.
-            keys = Array(telex.compose(keys).text)
+            keys = Array(result.text)
             literal = true
         }
     }
 
-    /// Takes off the last letter shown, as a text field would.
     /// Takes off the last letter shown, as a text field would. What is left is taken up again
     /// as if typed fresh, so a word kept as typed ("ass" → "as") can take marks again once the
     /// mistake is gone: "as", backspace, "s" gives "á".
@@ -59,6 +71,7 @@ public struct Composer: Sendable {
         let result = telex.compose(keys)
         if !result.transformed {
             keys.removeLast()
+            refresh()
             return
         }
         resume(String(result.text.dropLast()))
@@ -70,19 +83,26 @@ public struct Composer: Sendable {
         reset()
         guard !word.isEmpty else { return }
         let again = Self.keys(for: word)
-        if telex.compose(again).text == word, !telex.compose(again).escaped {
+        var fresh = Telex.State()
+        for k in again { telex.step(&fresh, k) }
+        let result = telex.finish(fresh)
+        if result.text == word, !result.escaped {
             keys = again
+            state = fresh
         } else {
             keys = Array(word)
             literal = true
         }
         typed = keys
+        text = word
     }
 
     public mutating func reset() {
         keys = []
         typed = []
         literal = false
+        text = ""
+        state = Telex.State()
     }
 
     /// Telex keys that type `text`: "tiếng" → "tieengs".

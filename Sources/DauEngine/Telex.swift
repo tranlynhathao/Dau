@@ -23,23 +23,46 @@ public struct Telex: Sendable {
 
     static let toneKeys: [Character: Tone] = ["s": .sac, "f": .huyen, "r": .hoi, "x": .nga, "j": .nang]
 
-    public func compose(_ keys: [Character]) -> Result {
+    /// The word so far, key by key: the letters with their marks, the tone, whether a mark was
+    /// cancelled. Typing a key is one `step`, so a word costs one step per key, not a rerun.
+    public struct State: Sendable {
         var l: [Letter] = []
         var tone = Tone.none
         var escaped = false
+        /// The keys as typed, for showing a word that is not Vietnamese.
+        var raw = ""
+        public init() {}
+    }
+
+    public func compose(_ keys: [Character]) -> Result {
+        var s = State()
+        for k in keys { step(&s, k) }
+        return finish(s)
+    }
+
+    public func step(_ s: inout State, _ k: Character) {
+        s.raw.append(k)
+        var l = s.l
+        var tone = s.tone
+        var escaped = s.escaped
+        defer {
+            s.l = l
+            s.tone = tone
+            s.escaped = escaped
+        }
 
         func literal(_ k: Character) {
             l.append(Letter(base: Character(k.lowercased()), upper: k.isUppercase))
         }
 
-        for k in keys {
+        do {
             let kl = Character(k.lowercased())
             let up = k.isUppercase
             // A word that is not Vietnamese (so far) is typed as is: no marks, no tones, and no
             // doubled key taken as a cancel ("class" stays "class").
             if escaped || !kl.isASCII || !kl.isLetter || !Spelling.plausible(l, tone: tone) {
                 literal(k)
-                continue
+                return
             }
             // A key that would add a mark or tone is typed as a plain letter instead when the
             // mark makes the word impossible and the plain letter does not ("ngoao", "ngoẻo").
@@ -54,7 +77,7 @@ public struct Telex: Sendable {
                     Spelling.plausible(plainL, tone: tone)
                 {
                     l = plainL
-                    continue
+                    return
                 }
                 (l, tone) = before
             }
@@ -66,36 +89,36 @@ public struct Telex: Sendable {
                 } else {
                     tone = t
                 }
-                continue
+                return
             }
             if kl == "z", tone != .none {
                 tone = .none
-                continue
+                return
             }
             if kl == "w" {
                 switch applyW(&l) {
-                case .applied: continue
+                case .applied: return
                 case .cancelled(let wasW):
                     if !wasW { literal(k) }
                     escaped = true
-                    continue
+                    return
                 case .none:
                     let typedSoFar = Spelling.text(l[...])
                     if (!l.contains(where: \.isVowel) && Spelling.initials.contains(typedSoFar))
                         || typedSoFar == "gi"
                     {
                         l.append(Letter(base: "u", upper: up, mark: .horn, fromW: true))
-                        continue
+                        return
                     }
                 }
             }
             if kl == "a" || kl == "e" || kl == "o" {
                 switch applyHat(&l, kl) {
-                case .applied: continue
+                case .applied: return
                 case .cancelled:
                     literal(k)
                     escaped = true
-                    continue
+                    return
                 case .none: break
                 }
             }
@@ -107,10 +130,16 @@ public struct Telex: Sendable {
                 } else {
                     l[0].stroke = true
                 }
-                continue
+                return
             }
             literal(k)
         }
+    }
+
+    public func finish(_ s: State) -> Result {
+        var l = s.l
+        let tone = s.tone
+        let escaped = s.escaped
 
         // ư then o is always ươ: "thw" + "ong" is "thương", "twoi" is "tươi".
         if !escaped {
@@ -121,7 +150,7 @@ public struct Telex: Sendable {
             }
         }
 
-        let raw = String(keys)
+        let raw = s.raw
         if escaped {
             return Result(text: Spelling.render(l, tone: .none, style: orthography), transformed: true, escaped: true)
         }

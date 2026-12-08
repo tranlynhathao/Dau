@@ -1,0 +1,51 @@
+name: Gõ sai / lỗi
+description: Chữ ra không đúng, mất chữ, mất dấu, hoặc Dấu chạy không ổn
+labels: [bug]
+body:
+  - type: input
+    id: keys
+    attributes:
+      label: Các phím đã gõ
+      description: Đúng thứ tự, kể cả xoá lùi (ghi là <)
+      placeholder: "thwong"
+    validations:
+      required: true
+  - type: input
+    id: expected
+    attributes:
+      label: Chữ mong đợi
+      placeholder: "thương"
+    validations:
+      required: true
+  - type: input
+    id: actual
+    attributes:
+      label: Chữ thấy trên màn hình
+      placeholder: "thưong"
+    validations:
+      required: true
+  - type: input
+    id: sim
+    attributes:
+      label: Kết quả của `dau sim "<phím>"`
+      description: Giúp biết lỗi ở lõi Telex hay ở bước gửi phím
+  - type: input
+    id: app
+    attributes:
+      label: Ứng dụng đang gõ
+      placeholder: "Ghostty, Claude Code, Safari, VS Code…"
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Phiên bản Dấu và macOS
+      placeholder: "Dấu 0.1.0, macOS 15.2"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Nhật ký phím (không bắt buộc)
+      description: "`dau log on`, gõ lại, rồi dán những dòng liên quan từ ~/Library/Logs/Dau/keys.log. Xem lại trước khi gửi: nhật ký ghi chữ bạn gõ."
+      render: text

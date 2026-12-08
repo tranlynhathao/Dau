@@ -1,0 +1,38 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: swift test
+      - name: Package
+        run: scripts/package.sh "${GITHUB_REF_NAME#v}"
+      - name: Release notes from CHANGELOG.md
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '$0 ~ "^## "v" " {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          cat >> notes.md <<'NOTES'
+
+          ### Cài đặt
+
+          ```sh
+          curl -fsSL https://raw.githubusercontent.com/tranlynhathao/Dau/main/scripts/get.sh | bash
+          ```
+
+          Hoặc tải `Dau.dmg` bên dưới. Dấu chưa được Apple công chứng: lần mở đầu, vào System Settings → Privacy & Security → Open Anyway. Sau đó bật Dấu trong Privacy & Security → Accessibility.
+          NOTES
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/Dau.zip dist/Dau.dmg dist/SHA256SUMS \
+            --title "Dấu ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag

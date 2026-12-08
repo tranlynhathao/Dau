@@ -19,6 +19,8 @@ public struct Telex: Sendable {
         public var transformed: Bool
         /// A modifier key was pressed twice to cancel it: the rest of the word is typed as is.
         public var escaped: Bool
+        /// The text is a whole Vietnamese syllable (not a start of one, not a foreign word).
+        public var complete = false
     }
 
     static let toneKeys: [Character: Tone] = ["s": .sac, "f": .huyen, "r": .hoi, "x": .nga, "j": .nang]
@@ -37,7 +39,7 @@ public struct Telex: Sendable {
     public func compose(_ keys: [Character]) -> Result {
         var s = State()
         for k in keys { step(&s, k) }
-        return finish(s)
+        return finish(s, checkComplete: true)
     }
 
     public func step(_ s: inout State, _ k: Character) {
@@ -136,7 +138,9 @@ public struct Telex: Sendable {
         }
     }
 
-    public func finish(_ s: State) -> Result {
+    /// The word for the keys so far. `checkComplete` also works out `Result.complete`, which
+    /// is needed only when the word ends, so typing skips it.
+    public func finish(_ s: State, checkComplete: Bool = false) -> Result {
         var l = s.l
         let tone = s.tone
         let escaped = s.escaped
@@ -158,7 +162,9 @@ public struct Telex: Sendable {
             return Result(text: raw, transformed: false, escaped: false)
         }
         let text = Spelling.render(l, tone: tone, style: orthography)
-        return Result(text: text, transformed: text != raw, escaped: false)
+        return Result(
+            text: text, transformed: text != raw, escaped: false,
+            complete: checkComplete && Spelling.complete(l, tone: tone))
     }
 
     private func modifies(_ k: Character) -> Bool {

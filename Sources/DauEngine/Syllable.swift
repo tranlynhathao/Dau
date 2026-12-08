@@ -177,6 +177,19 @@ enum Spelling {
         return true
     }
 
+    /// Whether the letters (with this tone) are a whole Vietnamese syllable, not only the start
+    /// of one: every mark in place, and a vowel group that may end there ("tiê" is a start,
+    /// "tiên" and "tia" are syllables).
+    static func complete(_ l: [Letter], tone: Tone) -> Bool {
+        guard plausible(l, tone: tone), let p = split(l), !p.nucleus.isEmpty else { return false }
+        let nucleus = Array(l[p.nucleus]).map { Letter(base: $0.base, upper: false, mark: $0.mark) }
+        let open = p.final.isEmpty
+        return nucleusLetters.contains { n in
+            (open ? n.open : n.closed) && n.letters.count == nucleus.count
+                && zip(n.letters, nucleus).allSatisfy { $0.base == $1.base && $0.mark == $1.mark }
+        }
+    }
+
     /// Where the tone goes in the vowel group, as an index into the letters.
     static func toneIndex(_ l: [Letter], _ p: Parts, _ style: Orthography) -> Int? {
         let n = Array(p.nucleus)

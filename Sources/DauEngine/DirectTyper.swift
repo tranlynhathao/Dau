@@ -31,6 +31,9 @@ public struct DirectTyper: Sendable {
     /// Text typed before the current word since the last reset (click, arrow, Return…), so a
     /// backspace back into an earlier word can pick it up again.
     public private(set) var before: [Character] = []
+    /// The language of the words just written, to settle words that are both English and
+    /// Vietnamese ("is" / "í").
+    public private(set) var language = Language.unknown
     static let memory = 256
 
     /// Everything we know is before the cursor.
@@ -76,6 +79,7 @@ public struct DirectTyper: Sendable {
         case .other:
             let edit = endWord()
             before = []
+            language = .unknown
             return edit
         case .shortcut:
             reset()
@@ -88,6 +92,7 @@ public struct DirectTyper: Sendable {
         composer.reset()
         shown = ""
         before = []
+        language = .unknown
     }
 
     /// After a backspace: if the cursor is now at the end of a word, take that word up again.
@@ -111,7 +116,10 @@ public struct DirectTyper: Sendable {
 
     /// The word ends: write an English word as typed ("tét" → "test"), then let the key through.
     private mutating func endWord() -> Edit {
-        let final = composer.isEmpty ? "" : composer.committed
+        var final = ""
+        if !composer.isEmpty {
+            (final, language) = composer.commit(after: language)
+        }
         let old = shown
         before += Array(final)
         composer.reset()

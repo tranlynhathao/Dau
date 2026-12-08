@@ -16,6 +16,11 @@ public struct Composer: Sendable {
     public private(set) var text = ""
     /// Telex's state after `keys` (when not literal), so the next key is one step.
     private var state = Telex.State()
+    /// The text is a whole Vietnamese syllable (worked out when asked: only word ends need it).
+    public var complete: Bool { !literal && !keys.isEmpty && telex.finish(state, checkComplete: true).complete }
+    /// Longer than any Vietnamese syllable can be typed (an identifier, a URL): typed as is,
+    /// which also keeps the work per key bounded.
+    public static let longest = 16
 
     public init(telex: Telex = Telex(), english: EnglishWords = EnglishWords()) {
         self.telex = telex
@@ -34,17 +39,41 @@ public struct Composer: Sendable {
         text = telex.finish(state).text
     }
 
-    /// What is written when the word ends: the keys themselves for a known English word.
-    public var committed: String {
-        if english.contains(String(typed)) { return String(typed) }
-        return text
+    /// What is written when the word ends, and the language it shows.
+    ///
+    /// A word on the English list is written as typed ("pass", not "pas"). When its keys also
+    /// make a whole Vietnamese syllable ("has" / "há", "is" / "í"), the words before it decide:
+    /// English after English, Vietnamese after Vietnamese. With nothing before it, most such
+    /// words are English and a few common Vietnamese ones ("há", "hí") stay Vietnamese.
+    /// Doubling the tone key always gives the English word ("hass" → "has").
+    public func commit(after context: Language) -> (text: String, language: Language) {
+        let word = String(typed)
+        let complete = self.complete
+        if english.contains(word), !complete || english.prefersEnglish(word, after: context) {
+            return (word, .english)
+        }
+        if text.unicodeScalars.contains(where: { $0.value > 0x7F }) { return (text, .vietnamese) }
+        // A plain word: Vietnamese without marks ("a", "con") says nothing; anything else is a
+        // foreign word.
+        if EnglishWords.englishCues.contains(text.lowercased()) { return (text, .english) }
+        return (text, complete ? context : .english)
     }
+
+    /// What is written when the word ends, with nothing known before it.
+    public var committed: String { commit(after: .unknown).text }
 
     public mutating func type(_ c: Character) {
         typed.append(c)
         keys.append(c)
         if literal {
             text.append(c)
+            return
+        }
+        if keys.count > Self.longest {
+            // Show the keys as typed from here on.
+            text = String(typed)
+            keys = typed
+            literal = true
             return
         }
         telex.step(&state, c)

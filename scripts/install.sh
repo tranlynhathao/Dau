@@ -8,17 +8,24 @@ scripts/build-app.sh
 app=build/Dau.app
 dest="$HOME/Applications/Dau.app"
 mkdir -p "$HOME/Applications" "$HOME/.local/bin"
+rm -f "$HOME/.local/bin/dau"  # may be a link left by get.sh
 cp "$app/Contents/Resources/bin/dau" "$HOME/.local/bin/dau"
-# Quit the running copy, put the new build in its place, start it again.
-running=false
-if pgrep -x Dau >/dev/null; then
-  running=true
-  "$HOME/.local/bin/dau" quit
-  for _ in $(seq 20); do pgrep -x Dau >/dev/null || break; sleep 0.2; done
+# Quit the running copy (found by its path), swap the new build in, start it again.
+pid=$(pgrep -f "^$dest/Contents/MacOS/Dau\$" || true)
+if [ -n "$pid" ]; then
+  "$HOME/.local/bin/dau" quit || true
+  for _ in $(seq 50); do kill -0 $pid 2>/dev/null || break; sleep 0.1; done
+  if kill -0 $pid 2>/dev/null; then
+    echo "Dấu is still running (an older copy may not know 'dau quit'): quit it from the menu bar and run this again." >&2
+    exit 1
+  fi
 fi
-rm -rf "$dest" "$dest.new"
-cp -R "$app" "$dest"
-if $running; then
+rm -rf "$dest.new" "$dest.old"
+cp -R "$app" "$dest.new"
+[ -e "$dest" ] && mv "$dest" "$dest.old"
+mv "$dest.new" "$dest"
+rm -rf "$dest.old"
+if [ -n "$pid" ]; then
   open "$dest"
   echo "updated and restarted: $dest"
 else

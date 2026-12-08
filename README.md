@@ -21,7 +21,7 @@ Dấu chạy trên thanh menu và gõ thẳng vào ứng dụng, cùng cách v�
 - **Gõ ư theo nhiều cách.** `w` đứng riêng ra *ư*. `thw` + `ong` ra *thương*, `giwx` ra *giữ*.
 - **Gõ lặp để huỷ.** Gõ lại phím vừa dùng thì bỏ dấu đó: `ass` ra *as*, `ww` ra *w*.
 - **Sửa được từ đã gõ.** Xoá lùi vào một từ đã gõ xong thì gõ dấu tiếp được ngay. Gõ `a`, dấu cách, xoá, rồi `s` thì ra *á*. Một từ bị gõ nhầm cũng nhận dấu lại sau khi xoá phần nhầm.
-- **Từ tiếng Anh giữ nguyên.** Từ không thể là tiếng Việt thì giữ như gõ (`commit`, `status`, `class`). Những từ tiếng Anh dễ bị Telex đổi (`test`, `pass`, `data`) được trả lại khi hết từ. Thêm từ của bạn vào `~/.config/dau/english.txt`, mỗi dòng một từ.
+- **Từ tiếng Anh giữ nguyên.** Từ không thể là tiếng Việt thì giữ như gõ (`commit`, `status`, `class`). Những từ tiếng Anh dễ bị Telex đổi (`test`, `pass`, `data`) được trả lại khi hết từ. Từ vừa là tiếng Anh vừa là tiếng Việt (`is`/`í`, `of`/`ò`, `has`/`há`) đi theo các từ đứng trước: `this is a test` giữ tiếng Anh, `đi ò` giữ tiếng Việt. Gõ đúp phím dấu luôn ra chữ tiếng Anh (`hass` → `has`). Thêm từ của bạn vào `~/.config/dau/english.txt`, mỗi dòng một từ; những từ này luôn là tiếng Anh.
 - **Nhớ chế độ theo từng ứng dụng.** Đổi Việt/Anh bằng <kbd>⌥</kbd> + <kbd>.</kbd>. Thanh menu hiện **V** khi gõ tiếng Việt, **E** khi gõ tiếng Anh.
 - **Dấu kiểu cũ hay kiểu mới.** Kiểu cũ (*hòa, thủy*) là mặc định, kiểu mới (*hoà, thuỷ*) chọn trong menu.
 - **Tự đứng ngoài khi cần.** Dấu không làm gì khi đang chọn một bộ gõ khác của macOS (ví dụ Pinyin), và không đọc được phím trong ô mật khẩu (macOS chặn mọi bộ gõ ở đó).
@@ -81,7 +81,7 @@ vim.api.nvim_create_autocmd("InsertEnter", { callback = function() dau("release"
 
 ## Quyền riêng tư
 
-Dấu không kết nối mạng, không gửi dữ liệu đi đâu. Nhật ký phím (để báo lỗi) chỉ bật được từ menu của Dấu. Khi đang ghi, thanh menu hiện dấu chấm (V•). Nhật ký nằm ở `~/Library/Logs/Dau/keys.log`, chỉ tài khoản của bạn đọc được, và tự tắt rồi xoá sau 30 phút hoặc khi bạn tắt. Lệnh `dau` chỉ đổi được chế độ gõ, không bật được nhật ký.
+Dấu không kết nối mạng, không gửi dữ liệu đi đâu. Nhật ký phím (để báo lỗi) chỉ bật được từ menu của Dấu. Khi đang ghi, thanh menu hiện dấu chấm (V•). Nhật ký nằm ở `~/Library/Logs/Dau/keys.log`, chỉ tài khoản của bạn đọc được, và tự tắt rồi xoá sau 5 phút, khi bạn tắt, hoặc khi Dấu thoát. Nhật ký chỉ ghi phím lúc Dấu đang gõ tiếng Việt, không ghi gì trong trình quản lý mật khẩu (1Password, Bitwarden, Passwords…), và không thể thấy phím trong ô mật khẩu vì macOS không chuyển phím ở đó cho Dấu. Lệnh `dau` chỉ đổi được chế độ gõ, không bật được nhật ký.
 
 ## Build từ mã nguồn
 

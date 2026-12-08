@@ -38,17 +38,28 @@ final class Modes: NSObject, NSMenuDelegate, @unchecked Sendable {
     func activate(app bundle: String) {
         app = bundle
         held = false
-        show()
+        show(reset: true)
+    }
+
+    /// Accessibility was taken away while running: show "!" and wait for it again.
+    func lostAccess() {
+        guard !waiting else { return }
+        waiting = true
+        Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { timer in
+            guard AXIsProcessTrusted() else { return }
+            timer.invalidate()
+            Typist.shared.resume()
+            Modes.shared.waiting = false
+        }
     }
 
     func set(vietnamese: Bool) {
-        Typist.shared.reset()
         held = false
         perApp[app] = vietnamese
         defaults.set(perApp, forKey: "perApp")
         defaults.set(vietnamese, forKey: "default")
         fallback = vietnamese
-        show()
+        show(reset: true)
     }
 
     func toggle() { set(vietnamese: !vietnamese) }
@@ -59,15 +70,14 @@ final class Modes: NSObject, NSMenuDelegate, @unchecked Sendable {
         case .en: set(vietnamese: false)
         case .toggle: toggle()
         case .hold:
-            Typist.shared.reset()
             held = true
-            show()
+            show(reset: true)
         case .release:
             held = false
             show()
         case .reload:
             english = EnglishWords.load()
-            publish()
+            publish(reset: false)
         case .quit:
             NSApp.terminate(nil)
         case nil: break
@@ -78,8 +88,8 @@ final class Modes: NSObject, NSMenuDelegate, @unchecked Sendable {
 
     /// Called on every app switch, so it only touches what changed. The menu is built when it
     /// opens and emptied when it closes: nothing of it stays in memory in between.
-    func show() {
-        publish()
+    func show(reset: Bool = false) {
+        publish(reset: reset)
         let mode = vietnamese ? "vi" : "en"
         if mode != savedMode {
             savedMode = mode
@@ -105,11 +115,13 @@ final class Modes: NSObject, NSMenuDelegate, @unchecked Sendable {
     }
 
     /// Hands the typing thread what it needs, in one piece.
-    private func publish() {
+    private func publish(reset: Bool) {
         Typist.shared.update(
             Typist.Settings(
                 vietnamese: vietnamese, orthography: orthography, english: english,
-                app: app, spacer: !Self.noSuggestionBox.contains(app), logging: Log.shared.on))
+                app: app, spacer: !Self.noSuggestionBox.contains(app),
+                logging: Log.shared.on && !Log.private.contains(app)),
+            reset: reset)
     }
 
     /// Apps with no inline suggestion that could take a backspace (terminals, code editors,
@@ -145,7 +157,7 @@ final class Modes: NSObject, NSMenuDelegate, @unchecked Sendable {
         add("Dấu kiểu mới (hoà, thuỷ)", #selector(chooseModern), on: orthography == .modern)
         menu.addItem(.separator())
         add("Từ tiếng Anh giữ nguyên…", #selector(openEnglishList))
-        add("Ghi nhật ký phím để báo lỗi (30 phút)", #selector(toggleLog), on: Log.shared.on)
+        add("Ghi nhật ký phím để báo lỗi (5 phút)", #selector(toggleLog), on: Log.shared.on)
         if Log.shared.on { add("Mở nhật ký phím", #selector(revealLog)) }
         add("Mở cùng máy", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
         menu.addItem(.separator())

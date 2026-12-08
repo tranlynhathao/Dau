@@ -83,20 +83,37 @@ final class Typist: @unchecked Sendable {
             forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
             object: nil, queue: .main
         ) { _ in Typist.shared.updateLayout() }
-        NSWorkspace.shared.notificationCenter.addObserver(
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            Typist.shared.reset()
-            Modes.shared.activate(app: app?.bundleIdentifier ?? "")
+            Modes.shared.activate(app: app?.bundleIdentifier ?? "")  // settings and reset at once
+        }
+        // After sleep or a session switch, what is on screen is no longer what we remember.
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { _ in Typist.shared.reset() }
         }
         return true
     }
 
-    /// Forget the word being typed (from the main thread: app switch, mode change).
+    /// Turn the tap back on (Accessibility granted again).
+    func resume() {
+        reset()
+        if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+    }
+
+    /// Forget the word being typed (from the main thread).
     func reset() { inbox.withLock { $0.reset = true } }
 
-    func update(_ settings: Settings) { inbox.withLock { $0.settings = settings } }
+    /// New settings from the main thread; with `reset`, the word is forgotten in the same step,
+    /// so no key is handled with the new app's settings and the old app's word, or the reverse.
+    func update(_ settings: Settings, reset: Bool) {
+        inbox.withLock {
+            $0.settings = settings
+            if reset { $0.reset = true }
+        }
+    }
 
     private func updateLayout() {
         guard let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
@@ -135,8 +152,13 @@ final class Typist: @unchecked Sendable {
         readInbox()
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             typer.reset()
+            if AXIsProcessTrusted() {
+                if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            } else {
+                // Accessibility was taken away: stop, and say so in the menu bar.
+                DispatchQueue.main.async { Modes.shared.lostAccess() }
+            }
             return pass
         case .keyDown:
             break
@@ -150,8 +172,16 @@ final class Typist: @unchecked Sendable {
         let flags = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
         if code == 47, flags == .maskAlternate {  // ⌥.
             typer.reset()
+            // Switch here at once, so the next key does not wait for the main thread.
+            settings.vietnamese.toggle()
+            typer.vietnamese = layoutSelected && settings.vietnamese
             DispatchQueue.main.async { Modes.shared.toggle() }
             return nil
+        }
+        // A held key repeating: let it through as it is ("aaaa", not "âaa"), and forget the word.
+        if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
+            typer.reset()
+            return pass
         }
         let key: Key
         if !flags.intersection([.maskCommand, .maskControl, .maskAlternate]).isEmpty {
@@ -169,7 +199,9 @@ final class Typist: @unchecked Sendable {
         }
 
         let edit = typer.handle(key)
-        if settings.logging { Log.shared.write(key: key, edit: edit, shown: typer.shown, app: settings.app) }
+        if settings.logging, typer.vietnamese {
+            Log.shared.write(key: key, edit: edit, shown: typer.shown, app: settings.app)
+        }
         switch edit {
         case .pass:
             return pass
@@ -178,11 +210,13 @@ final class Typist: @unchecked Sendable {
             // character first, so a suggestion box cannot take the first backspace; then the
             // backspaces; then the new text in one event. Terminals and editors have no such
             // box, so there it is two events fewer per fix.
+            var events: [CGEvent] = []
+            var ok = true
             if delete > 0, settings.spacer {
-                postText("\u{202F}", proxy)
+                ok = ok && addText("\u{202F}", to: &events)
                 delete += 1
             }
-            for _ in 0..<delete { postKey(Self.backspaceKey, flags: nil, proxy) }
+            for _ in 0..<delete { ok = ok && addKey(Self.backspaceKey, flags: nil, to: &events) }
             var control = false
             if thenPass {
                 if case .text(let s) = key, !s.isEmpty, s.unicodeScalars.allSatisfy({ $0.value >= 0x20 }) {
@@ -191,38 +225,46 @@ final class Typist: @unchecked Sendable {
                     control = true
                 }
             }
-            postText(insert, proxy)
+            ok = ok && addText(insert, to: &events)
             if control {
                 // Return, Tab, an arrow: sent after the fix, as a key of its own.
-                postKey(CGKeyCode(code), flags: event.flags, proxy)
+                ok = ok && addKey(CGKeyCode(code), flags: event.flags, to: &events)
             }
+            // Every event is made before any is sent: if one cannot be made, nothing is changed
+            // on screen, the key goes through as typed, and the word is forgotten.
+            guard ok else {
+                typer.reset()
+                return pass
+            }
+            for e in events { e.tapPostEvent(proxy) }
             return nil
         }
     }
 
-    /// Types `text` as Unicode, at most 16 UTF-16 units per event (as OpenKey does).
-    private func postText(_ text: String, _ proxy: CGEventTapProxy) {
-        var units = Array(text.utf16)
+    /// Unicode text, at most 16 UTF-16 units per event (as OpenKey does).
+    private func addText(_ text: String, to events: inout [CGEvent]) -> Bool {
+        var units = Array(text.utf16)[...]
         while !units.isEmpty {
             let chunk = Array(units.prefix(16))
-            units.removeFirst(chunk.count)
+            units = units.dropFirst(chunk.count)
             for down in [true, false] {
-                guard let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
-                else { continue }
+                guard let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { return false }
                 e.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
                 e.setIntegerValueField(.eventSourceUserData, value: Self.marker)
-                e.tapPostEvent(proxy)
+                events.append(e)
             }
         }
+        return true
     }
 
     /// A key press and release; flags left as the event source makes them unless given.
-    private func postKey(_ key: CGKeyCode, flags: CGEventFlags?, _ proxy: CGEventTapProxy) {
+    private func addKey(_ key: CGKeyCode, flags: CGEventFlags?, to events: inout [CGEvent]) -> Bool {
         for down in [true, false] {
-            guard let e = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down) else { continue }
+            guard let e = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down) else { return false }
             if let flags { e.flags = flags }
             e.setIntegerValueField(.eventSourceUserData, value: Self.marker)
-            e.tapPostEvent(proxy)
+            events.append(e)
         }
+        return true
     }
 }

@@ -1,12 +1,22 @@
 import AppKit
 import DauEngine
 
-/// Optional key log for bug reports. It records what is typed, so it is switched on only from
-/// the menu, shows a dot in the menu bar while on, turns itself off and deletes the file after
-/// 30 minutes, and is readable only by its owner (~/Library/Logs/Dau/keys.log, 0600 in 0700).
+/// Optional key log for bug reports. It records what is typed, so: it is switched on only from
+/// the menu and shows a dot in the menu bar while on; it records only keys Dấu works on
+/// (Vietnamese mode, a plain keyboard layout), never keys in password managers, and none at
+/// all in password fields (macOS hands no keys to Dấu there); it stops at 256 KB; it turns
+/// itself off and deletes the file after 5 minutes and when Dấu quits; and it is readable only
+/// by its owner (~/Library/Logs/Dau/keys.log, 0600 in 0700).
 final class Log: @unchecked Sendable {
     static let shared = Log()
-    static let limit: TimeInterval = 30 * 60
+    static let limit: TimeInterval = 5 * 60
+    static let maxBytes = 256 * 1024
+    /// Apps never logged.
+    static let `private`: Set<String> = [
+        "com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop",
+        "com.apple.keychainaccess", "com.apple.Passwords", "org.keepassxc.keepassxc",
+        "com.dashlane.dashlanephonefinal", "com.lastpass.LastPass",
+    ]
     static let url = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/Dau/keys.log")
 
@@ -16,6 +26,7 @@ final class Log: @unchecked Sendable {
     /// The file is written on a queue of its own, never on the typing thread.
     private let queue = DispatchQueue(label: "Dấu log", qos: .utility)
     private var handle: FileHandle?  // queue only
+    private var written = 0  // queue only
 
     init() {
         // A log left from an earlier run is never resumed silently.
@@ -28,6 +39,7 @@ final class Log: @unchecked Sendable {
         let opened = queue.sync { () -> Bool in
             try? handle?.close()
             handle = nil
+            written = 0
             try? FileManager.default.removeItem(at: Self.url)
             return on && open()
         }
@@ -57,9 +69,11 @@ final class Log: @unchecked Sendable {
     func write(key: Key, edit: Edit, shown: String, app: String) {
         let time = Date().timeIntervalSince1970
         queue.async {
-            guard let handle = self.handle else { return }
+            guard let handle = self.handle, self.written < Self.maxBytes else { return }
             let line = "\(String(format: "%.3f", time))\t\(app)\t\(key)\t\(edit)\t\(shown)\n"
-            try? handle.write(contentsOf: Data(line.utf8))
+            let data = Data(line.utf8)
+            self.written += data.count
+            try? handle.write(contentsOf: data)
         }
     }
 }

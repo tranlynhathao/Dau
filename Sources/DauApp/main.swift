@@ -22,4 +22,8 @@ if !Typist.shared.start() {
         }
     }
 }
+// The key log never outlives the app.
+NotificationCenter.default.addObserver(
+    forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+) { _ in Log.shared.set(false) }
 app.run()

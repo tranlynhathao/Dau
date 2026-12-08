@@ -8,7 +8,7 @@ let usage = """
     dau status                   chế độ hiện tại (vi / en)
     dau type <phím Telex>        thử: dau type tieengs → tiếng
     dau sim <phím>               mô phỏng gõ vào ô chữ, < là backspace, | là click chuột
-    dau bench                    đo thời gian xử lý mỗi phím
+    dau bench                    đo thời gian lõi Telex xử lý mỗi phím (chưa gồm gửi phím)
     """
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -19,7 +19,7 @@ guard let verb = args.first else {
 
 switch verb {
 case "log":
-    print("Bật hoặc tắt nhật ký phím trong menu của Dấu (V/E trên thanh menu). Nhật ký tự tắt sau 30 phút.")
+    print("Bật hoặc tắt nhật ký phím trong menu của Dấu (V/E trên thanh menu). Nhật ký tự tắt sau 5 phút.")
 
 case _ where Command(rawValue: verb) != nil:
     DistributedNotificationCenter.default().postNotificationName(

@@ -7,7 +7,8 @@ public enum DauIDs {
     public static let command = Notification.Name("com.tranlynhathao.dau.command")
 }
 
-/// What `dau` can ask the input method to do.
+/// What `dau` can ask the running app to do. Any local process can post these, so they are
+/// limited to harmless mode changes; the key log is switched only from the menu.
 public enum Command: String, CaseIterable, Sendable {
     /// Vietnamese for the current application.
     case vi
@@ -20,9 +21,7 @@ public enum Command: String, CaseIterable, Sendable {
     case release
     /// Read ~/.config/dau again.
     case reload
-    /// Key log on / off (off deletes it).
-    case logOn = "log-on"
-    case logOff = "log-off"
-    /// Swap in an update waiting as Dau.app.new, start it, and quit this copy.
+    /// Source builds only: swap in an update waiting as Dau.app.new, start it, quit this copy.
+    /// Release builds ignore it.
     case restart
 }

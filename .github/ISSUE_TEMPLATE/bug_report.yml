@@ -47,5 +47,5 @@ body:
     id: log
     attributes:
       label: Nhật ký phím (không bắt buộc)
-      description: "`dau log on`, gõ lại, rồi dán những dòng liên quan từ ~/Library/Logs/Dau/keys.log. Xem lại trước khi gửi: nhật ký ghi chữ bạn gõ."
+      description: "Bật Ghi nhật ký phím trong menu của Dấu, gõ lại, rồi dán những dòng liên quan từ ~/Library/Logs/Dau/keys.log. Xem lại trước khi gửi: nhật ký ghi chữ bạn gõ."
       render: text

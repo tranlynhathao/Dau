@@ -66,7 +66,6 @@ dau reload             đọc lại ~/.config/dau/english.txt
 dau status             vi / en
 dau type <phím>        in ra chữ mà các phím Telex tạo thành
 dau sim <phím>         mô phỏng gõ vào một ô chữ; < là xoá lùi
-dau log on | off       ghi nhật ký phím để báo lỗi (off xoá nhật ký)
 ```
 
 ### Neovim
@@ -81,7 +80,7 @@ vim.api.nvim_create_autocmd("InsertEnter", { callback = function() dau("release"
 
 ## Quyền riêng tư
 
-Dấu không kết nối mạng, không gửi dữ liệu đi đâu. Nhật ký phím chỉ có khi bạn tự bật bằng `dau log on`. Nhật ký nằm ở `~/Library/Logs/Dau/keys.log` và bị xoá khi bạn chạy `dau log off`.
+Dấu không kết nối mạng, không gửi dữ liệu đi đâu. Nhật ký phím (để báo lỗi) chỉ bật được từ menu của Dấu. Khi đang ghi, thanh menu hiện dấu chấm (V•). Nhật ký nằm ở `~/Library/Logs/Dau/keys.log`, chỉ tài khoản của bạn đọc được, và tự tắt rồi xoá sau 30 phút hoặc khi bạn tắt. Lệnh `dau` chỉ đổi được chế độ gõ, không bật được nhật ký.
 
 ## Build từ mã nguồn
 

@@ -65,21 +65,10 @@ final class Modes: NSObject, @unchecked Sendable {
             show()
         case .reload:
             english = EnglishWords.load()
-        case .logOn: Log.shared.set(true)
-        case .logOff: Log.shared.set(false)
         case .restart:
-            // Started through Launch Services, so it keeps its own Accessibility grant.
-            let fm = FileManager.default
-            let current = Bundle.main.bundleURL
-            let staged = current.deletingLastPathComponent().appendingPathComponent("Dau.app.new")
-            if fm.fileExists(atPath: staged.path) {
-                _ = try? fm.replaceItemAt(current, withItemAt: staged)
-            }
-            let config = NSWorkspace.OpenConfiguration()
-            config.createsNewApplicationInstance = true
-            NSWorkspace.shared.openApplication(at: current, configuration: config) { _, _ in
-                DispatchQueue.main.async { NSApp.terminate(nil) }
-            }
+            #if !DAU_RELEASE
+                restartWithStagedBuild()
+            #endif
         case nil: break
         }
     }
@@ -91,7 +80,8 @@ final class Modes: NSObject, @unchecked Sendable {
         if item == nil {
             item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         }
-        let title = waiting ? "!" : vietnamese ? "V" : held ? "e" : "E"
+        let letter = waiting ? "!" : vietnamese ? "V" : held ? "e" : "E"
+        let title = Log.shared.on ? letter + "•" : letter
         item?.button?.attributedTitle = NSAttributedString(
             string: title,
             attributes: [.font: NSFont.monospacedSystemFont(ofSize: 13, weight: .semibold)])
@@ -121,6 +111,8 @@ final class Modes: NSObject, @unchecked Sendable {
         add("Dấu kiểu mới (hoà, thuỷ)", #selector(chooseModern), on: orthography == .modern)
         menu.addItem(.separator())
         add("Từ tiếng Anh giữ nguyên…", #selector(openEnglishList))
+        add("Ghi nhật ký phím để báo lỗi (30 phút)", #selector(toggleLog), on: Log.shared.on)
+        if Log.shared.on { add("Mở nhật ký phím", #selector(revealLog)) }
         add("Mở cùng máy", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
         menu.addItem(.separator())
         add("Giới thiệu Dấu", #selector(about))
@@ -133,6 +125,48 @@ final class Modes: NSObject, @unchecked Sendable {
     @objc func chooseOld() { setOrthography(.old) }
     @objc func chooseModern() { setOrthography(.modern) }
     @objc func quit() { NSApp.terminate(nil) }
+
+    #if !DAU_RELEASE
+        /// Source builds (scripts/install.sh): swap in Dau.app.new if it is a validly signed Dấu,
+        /// then start it through Launch Services so it keeps its own Accessibility grant.
+        private func restartWithStagedBuild() {
+            let fm = FileManager.default
+            let current = Bundle.main.bundleURL
+            let staged = current.deletingLastPathComponent().appendingPathComponent("Dau.app.new")
+            guard fm.fileExists(atPath: staged.path) else { return }
+            guard Bundle(url: staged)?.bundleIdentifier == Bundle.main.bundleIdentifier,
+                Self.validlySigned(staged)
+            else {
+                try? fm.removeItem(at: staged)
+                return
+            }
+            guard (try? fm.replaceItemAt(current, withItemAt: staged)) != nil else { return }
+            let config = NSWorkspace.OpenConfiguration()
+            config.createsNewApplicationInstance = true
+            NSWorkspace.shared.openApplication(at: current, configuration: config) { _, _ in
+                DispatchQueue.main.async { NSApp.terminate(nil) }
+            }
+        }
+
+        private static func validlySigned(_ url: URL) -> Bool {
+            var code: SecStaticCode?
+            guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code else { return false }
+            var requirement: SecRequirement?
+            let text = "identifier \"com.tranlynhathao.Dau\"" as CFString
+            guard SecRequirementCreateWithString(text, [], &requirement) == errSecSuccess else { return false }
+            let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode)
+            return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
+        }
+    #endif
+
+    @objc func toggleLog() {
+        Log.shared.set(!Log.shared.on)
+        show()
+    }
+
+    @objc func revealLog() {
+        NSWorkspace.shared.activateFileViewerSelecting([Log.url])
+    }
 
     @objc func about() {
         NSApp.activate(ignoringOtherApps: true)

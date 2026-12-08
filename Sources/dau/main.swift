@@ -5,7 +5,6 @@ let usage = """
     dau vi | en | toggle         tiếng Việt / tiếng Anh cho app đang dùng
     dau hold | release           tiếng Anh tạm thời (Neovim normal mode), rồi trả lại
     dau reload                   đọc lại ~/.config/dau/english.txt
-    dau log on | off             ghi nhật ký phím để tìm lỗi (off xoá nhật ký)
     dau status                   chế độ hiện tại (vi / en)
     dau type <phím Telex>        thử: dau type tieengs → tiếng
     dau sim <phím>               mô phỏng gõ vào ô chữ, < là backspace, | là click chuột
@@ -19,10 +18,7 @@ guard let verb = args.first else {
 
 switch verb {
 case "log":
-    let name = args.dropFirst().first == "on" ? "log-on" : "log-off"
-    DistributedNotificationCenter.default().postNotificationName(
-        DauIDs.command, object: name, userInfo: nil, deliverImmediately: true)
-    print(name == "log-on" ? "log: ~/Library/Logs/Dau/keys.log" : "log off, deleted")
+    print("Bật hoặc tắt nhật ký phím trong menu của Dấu (V/E trên thanh menu). Nhật ký tự tắt sau 30 phút.")
 
 case _ where Command(rawValue: verb) != nil:
     DistributedNotificationCenter.default().postNotificationName(

@@ -9,7 +9,8 @@ release=false
 [ "${1:-}" = "--release" ] && release=true
 
 if $release; then
-  arch=(--arch arm64 --arch x86_64)
+  # DAU_RELEASE leaves out what only source builds need (the in-place update swap).
+  arch=(--arch arm64 --arch x86_64 -Xswiftc -DDAU_RELEASE)
 else
   arch=()
 fi

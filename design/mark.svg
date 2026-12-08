@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <g id="glyph">
+  <circle cx="449.7" cy="696.3" r="210.0" fill="none" stroke="#16214F" stroke-width="106.4"/>
+  <rect x="606.5" y="433.1" width="106.4" height="526.4" fill="#16214F"/>
+  <polyline points="284.5,314.1 449.7,199.3 614.9,314.1" fill="none" stroke="#E8961E" stroke-width="86.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="738.1" y1="273.9" x2="794.1" y2="128.3" stroke="#E8961E" stroke-width="86.8" stroke-linecap="round"/>
+  </g>
+</svg>

@@ -4,7 +4,7 @@
 
 <h1 align="center">Dấu</h1>
 
-<p align="center">Bộ gõ tiếng Việt Telex cho macOS, gõ thẳng vào ứng dụng, không gạch chân.</p>
+<p align="center">Gõ tiếng Việt chính xác, tức thì trên macOS.</p>
 
 <p align="center">
   <a href="https://github.com/tranlynhathao/Dau/releases/latest"><img src="https://img.shields.io/github/v/release/tranlynhathao/Dau" alt="Bản phát hành"></a>

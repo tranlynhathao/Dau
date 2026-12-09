@@ -8,7 +8,7 @@ let usage = """
     dau status                   chế độ hiện tại (vi / en)
     dau type <phím Telex>        thử: dau type tieengs → tiếng
     dau sim <phím>               mô phỏng gõ vào ô chữ, < là backspace, | là click chuột
-    dau bench                    đo thời gian lõi Telex xử lý mỗi phím (chưa gồm gửi phím)
+    dau bench [số vòng]          đo thời gian lõi Telex xử lý mỗi phím (chưa gồm gửi phím)
     """
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -31,12 +31,15 @@ case "status":
 
 case "bench":
     // Time per key press through the whole engine (Telex + what to retype), on real text.
+    // `dau bench 5000` runs more rounds, for steadier numbers on a busy machine.
     let text = "Tooi muoons gox tieengs Vieejt thaatj nhanh vaf chinhs xacs, khoong bij nuoots chuwx hay nuoots daaus. Nguowif dduwowngf thuowr khuyur chuyeenj quyeets giwx gifn. git commit test data status "
     let keys: [Key] = text.map { $0 == " " ? .text(" ") : .text(String($0)) }
+    let rounds = max(1, args.dropFirst().first.flatMap { Int($0) } ?? 200)
     var d = DirectTyper(composer: Composer(english: EnglishWords.load()))
     for k in keys { _ = d.handle(k) }  // warm up
     var samples: [UInt64] = []
-    for _ in 0..<200 {
+    samples.reserveCapacity(rounds * keys.count)
+    for _ in 0..<rounds {
         d.reset()
         for k in keys {
             let start = DispatchTime.now().uptimeNanoseconds
@@ -44,9 +47,16 @@ case "bench":
             samples.append(DispatchTime.now().uptimeNanoseconds - start)
         }
     }
+    // The same keys again without a clock read around each: the mean time per key.
+    let start = DispatchTime.now().uptimeNanoseconds
+    for _ in 0..<rounds {
+        d.reset()
+        for k in keys { _ = d.handle(k) }
+    }
+    let mean = Double(DispatchTime.now().uptimeNanoseconds - start) / Double(rounds * keys.count) / 1000
     samples.sort()
     func at(_ q: Double) -> Double { Double(samples[Int(q * Double(samples.count - 1))]) / 1000 }
-    print(String(format: "%d key presses: median %.1f µs, p99 %.1f µs, max %.1f µs", samples.count, at(0.5), at(0.99), at(1)))
+    print(String(format: "%d key presses: mean %.2f µs, median %.1f µs, p99 %.1f µs, max %.1f µs", samples.count, mean, at(0.5), at(0.99), at(1)))
 
 case "sim":
     var d = DirectTyper(composer: Composer(english: EnglishWords.load()))

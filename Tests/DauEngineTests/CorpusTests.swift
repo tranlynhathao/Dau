@@ -107,22 +107,24 @@ final class CorpusTests: XCTestCase {
         }
     }
 
+    /// What a text field holds after these keys, with the built-in English words only.
+    private func type(_ text: String) -> String {
+        var typer = DirectTyper(composer: Composer(english: EnglishWords()))
+        var field = ""
+        for k in text {
+            switch typer.handle(.text(String(k))) {
+            case .pass: field.append(k)
+            case .replace(let delete, let insert, let thenPass):
+                field.removeLast(delete)
+                field += insert
+                if thenPass { field.append(k) }
+            }
+        }
+        return field
+    }
+
     /// Words that are both English and Vietnamese follow the words around them.
     func testEnglishOrVietnameseByContext() {
-        func type(_ text: String) -> String {
-            var typer = DirectTyper(composer: Composer(english: EnglishWords()))
-            var field = ""
-            for k in text {
-                switch typer.handle(.text(String(k))) {
-                case .pass: field.append(k)
-                case .replace(let delete, let insert, let thenPass):
-                    field.removeLast(delete)
-                    field += insert
-                    if thenPass { field.append(k) }
-                }
-            }
-            return field
-        }
         XCTAssertEqual(type("this is a test "), "this is a test ")
         XCTAssertEqual(type("it has its own "), "it has its own ")
         XCTAssertEqual(type("has "), "há ")
@@ -134,11 +136,39 @@ final class CorpusTests: XCTestCase {
         XCTAssertEqual(type("pass data yes "), "pass data yes ")
     }
 
+    /// "as" and "its" are everyday Vietnamese ("á", "ít"). An English term before them, or
+    /// nothing before them, does not make them English; English grammar words do.
+    func testEverydayVietnameseAfterAnEnglishTerm() {
+        XCTAssertEqual(type("as "), "á ")
+        XCTAssertEqual(type("As "), "Á ")
+        XCTAssertEqual(type("harness as "), "harness á ")
+        XCTAssertEqual(type("Claude as "), "Claude á ")
+        XCTAssertEqual(type("cais pane preview as "), "cái pane preview á ")
+        // Terms on the English list are still only terms.
+        XCTAssertEqual(type("cais folder as "), "cái folder á ")
+        XCTAssertEqual(type("chajy test as "), "chạy test á ")
+        XCTAssertEqual(type("cais model its tham soos "), "cái model ít tham số ")
+        XCTAssertEqual(type("vaayj as "), "vậy á ")
+        // English grammar before them: English.
+        XCTAssertEqual(type("it is as "), "it is as ")
+        XCTAssertEqual(type("the model has its own "), "the model has its own ")
+        XCTAssertEqual(type("it works as "), "it works as ")
+        // The other words keep following the word before them.
+        XCTAssertEqual(type("harness is "), "harness is ")
+        XCTAssertEqual(type("cais model has "), "cái model has ")
+        XCTAssertEqual(type("ass "), "as ")
+    }
+
     func testLongWordsAreTypedAsIs() {
         var composer = Composer()
         let long = "averyveryverylongidentifiers"
         for k in long { composer.type(k) }
         XCTAssertEqual(composer.text, long)
-        XCTAssertLessThanOrEqual(composer.keys.count, long.count)
+        XCTAssertTrue(composer.literal)
+        // The typer lets such a word go as soon as it passes the limit.
+        var typer = DirectTyper()
+        for k in long { XCTAssertEqual(typer.handle(.text(String(k))), .pass) }
+        XCTAssertTrue(typer.composer.isEmpty)
+        XCTAssertEqual(typer.line, long)
     }
 }

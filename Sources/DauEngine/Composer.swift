@@ -18,9 +18,22 @@ public struct Composer: Sendable {
     private var state = Telex.State()
     /// The text is a whole Vietnamese syllable (worked out when asked: only word ends need it).
     public var complete: Bool { !literal && !keys.isEmpty && telex.finish(state, checkComplete: true).complete }
-    /// Longer than any Vietnamese syllable can be typed (an identifier, a URL): typed as is,
-    /// which also keeps the work per key bounded.
+    /// Longer than any Vietnamese syllable can be typed (an identifier, a URL): typed as is.
     public static let longest = 16
+    /// Past this many keys the word can neither take a mark nor be on the English list: nothing
+    /// about it can change any more, and `DirectTyper` stops keeping it.
+    public var limit: Int { max(Self.longest, english.longest) }
+    /// The word as it was taken up again, when Telex would not have written it that way: an
+    /// English word put back as typed ("as", "test"). Typing the same keys over it a second
+    /// time asks for the other reading, and gets it.
+    public private(set) var putBack: String?
+    /// Letters of the word taken up again have been deleted since: what is typed now is typed
+    /// over it, not added to it.
+    private var cutInto = false
+    /// The word taken up again was written as typed for want of a tone ("vieet"): once its keys
+    /// make a whole syllable it is Vietnamese after all ("vieet", "j" → "việt"), as the same
+    /// keys typed afresh would be.
+    private var awaitsTone = false
 
     public init(telex: Telex = Telex(), english: EnglishWords = EnglishWords()) {
         self.telex = telex
@@ -44,19 +57,49 @@ public struct Composer: Sendable {
     /// A word on the English list is written as typed ("pass", not "pas"). When its keys also
     /// make a whole Vietnamese syllable ("has" / "há", "is" / "í"), the words before it decide:
     /// English after English, Vietnamese after Vietnamese. With nothing before it, most such
-    /// words are English and a few common Vietnamese ones ("há", "hí") stay Vietnamese.
-    /// Doubling the tone key always gives the English word ("hass" → "has").
+    /// words are English and a few common Vietnamese ones ("á", "há", "hí") stay Vietnamese.
+    /// A name or a term ("harness", "test") is not English prose: after it the everyday
+    /// Vietnamese words ("á", "ít") stay Vietnamese, the others ("is", "has") turn English.
+    ///
+    ///
+    /// Either guess can be undone. Doubling the tone key always gives the English word
+    /// ("hass" → "has"). Going back into a word that was written as English, deleting into it
+    /// and typing the same keys again gives the Vietnamese one ("as", backspace, "s" → "á").
     public func commit(after context: Language) -> (text: String, language: Language) {
         let word = String(typed)
-        let complete = self.complete
-        if english.contains(word), !complete || english.prefersEnglish(word, after: context) {
-            return (word, .english)
+        let end = literal || keys.isEmpty ? nil : telex.finish(state, checkComplete: true)
+        var written = text
+        if end?.looksForeign == true {
+            // Closed by c, ch, p or t, no tone came, and only doubled vowels made its marks:
+            // the keys are the word ("deep", "root"), not what Telex showed ("dêp", "rôt").
+            written = word
+        } else if english.contains(word) {
+            let again = cutInto && putBack?.lowercased() == word.lowercased()
+            if end?.complete != true || (!again && english.prefersEnglish(word, after: context)) { written = word }
         }
-        if text.unicodeScalars.contains(where: { $0.value > 0x7F }) { return (text, .vietnamese) }
+        // Written exactly as its keys: what Telex makes of the text is what it made of the keys.
+        let known = !literal && written.utf8.elementsEqual(word.utf8) ? end : nil
+        return (written, language(of: written, after: context, typedAgain: known))
+    }
+
+    /// The language a written word shows, after words in `context`. It reads the text alone, so
+    /// the words before the cursor can be read again after a backspace.
+    public func language(of written: String, after context: Language) -> Language {
+        language(of: written, after: context, typedAgain: nil)
+    }
+
+    /// `typedAgain` is what Telex makes of the text typed as keys, when the caller has it.
+    private func language(of written: String, after context: Language, typedAgain known: Telex.Result?) -> Language {
+        if written.utf8.contains(where: { $0 > 0x7F }) { return .vietnamese }
+        let w = written.lowercased()
+        if EnglishWords.grammar.contains(w) || EnglishWords.englishCues.contains(w) { return .english }
+        // A term keeps English prose going ("it works as") and starts none ("cái harness á").
+        let afterTerm: Language = context == .english ? .english : .term
+        if written.count > Self.longest || english.contains(w) { return afterTerm }
         // A plain word: Vietnamese without marks ("a", "con") says nothing; anything else is a
-        // foreign word.
-        if EnglishWords.englishCues.contains(text.lowercased()) { return (text, .english) }
-        return (text, complete ? context : .english)
+        // name or a term.
+        let typedAgain = known ?? telex.compose(Array(written))
+        return typedAgain.complete && typedAgain.text == written ? context : afterTerm
     }
 
     /// What is written when the word ends, with nothing known before it.
@@ -66,6 +109,18 @@ public struct Composer: Sendable {
         typed.append(c)
         keys.append(c)
         if literal {
+            if awaitsTone {
+                var fresh = Telex.State()
+                for k in keys { telex.step(&fresh, k) }
+                let result = telex.finish(fresh, checkComplete: true)
+                if result.complete {
+                    state = fresh
+                    text = result.text
+                    literal = false
+                    awaitsTone = false
+                    return
+                }
+            }
             text.append(c)
             return
         }
@@ -91,10 +146,13 @@ public struct Composer: Sendable {
     /// mistake is gone: "as", backspace, "s" gives "á".
     public mutating func backspace() {
         guard !keys.isEmpty else { return }
-        defer { typed = keys }
+        defer {
+            typed = keys
+            if let putBack, keys.count < putBack.count { cutInto = true }
+        }
         if literal {
             keys.removeLast()
-            resume(String(keys))
+            take(String(keys))
             return
         }
         let result = telex.compose(keys)
@@ -103,13 +161,21 @@ public struct Composer: Sendable {
             refresh()
             return
         }
-        resume(String(result.text.dropLast()))
+        take(String(result.text.dropLast()))
     }
 
     /// Picks up a word already written, to go on typing it (a backspace back into it):
     /// "a" then "s" gives "á". A word Telex would not type back the same way stays as it is.
     public mutating func resume(_ word: String) {
-        reset()
+        take(word)
+        putBack = literal ? word : nil
+        cutInto = false
+        awaitsTone = literal && telex.compose(Array(word)).looksForeign
+    }
+
+    /// The word is now `word`, as if it had been typed that far; `putBack` is kept.
+    private mutating func take(_ word: String) {
+        clear()
         guard !word.isEmpty else { return }
         let again = Self.keys(for: word)
         var fresh = Telex.State()
@@ -127,11 +193,19 @@ public struct Composer: Sendable {
     }
 
     public mutating func reset() {
-        keys = []
-        typed = []
+        clear()
+        putBack = nil
+        cutInto = false
+        awaitsTone = false
+    }
+
+    private mutating func clear() {
+        // The next word is about as long as this one: keep the room it took.
+        keys.removeAll(keepingCapacity: true)
+        typed.removeAll(keepingCapacity: true)
         literal = false
         text = ""
-        state = Telex.State()
+        state.clear()
     }
 
     /// Telex keys that type `text`: "tiếng" → "tieengs".

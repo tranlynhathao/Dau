@@ -64,6 +64,14 @@ final class Modes: NSObject, NSMenuDelegate, @unchecked Sendable {
 
     func toggle() { set(vietnamese: !vietnamese) }
 
+    /// ⌥. was pressed while `bundle` was in front, and the typing thread has already switched.
+    /// The choice belongs to that application, even if another one is in front by now.
+    func set(vietnamese: Bool, for bundle: String) {
+        guard bundle != app else { return set(vietnamese: vietnamese) }
+        perApp[bundle] = vietnamese
+        defaults.set(perApp, forKey: "perApp")
+    }
+
     func run(_ command: Command?) {
         switch command {
         case .vi: set(vietnamese: true)

@@ -335,6 +335,9 @@ final class DirectTyperTests: XCTestCase {
                 if key == .other { buffer = [] }
                 XCTAssertEqual(String(buffer), d.line, "run \(run): \(trail)")
                 if String(buffer) != d.line { return }
+                // The remembered language is the one the text before the word shows.
+                XCTAssertEqual(d.language, d.languageOfText(), "run \(run): \(trail)")
+                if d.language != d.languageOfText() { return }
             }
         }
     }
@@ -355,6 +358,115 @@ final class DirectTyperTests: XCTestCase {
         XCTAssertEqual(typeInto(letters("hieenjk") + [.backspace] + letters("f")), "hiền")
         XCTAssertEqual(typeInto(letters("thuongww") + [.backspace] + letters("wf")), "thường")
         XCTAssertEqual(typeInto(letters("cass ") + [.backspace, .backspace] + letters("f")), "cà")
+    }
+
+    /// Types like `dau sim`: "<" is a backspace.
+    func sim(_ text: String) -> String {
+        typeInto(text.map { $0 == "<" ? .backspace : .text(String($0)) })
+    }
+
+    /// Deleting a word takes its language with it.
+    func testContextFollowsTheTextAfterBackspace() {
+        XCTAssertEqual(sim("it has "), "it has ")
+        XCTAssertEqual(sim("it <<<has "), "há ")
+        XCTAssertEqual(sim("vaayj it <<<has "), "vậy há ")
+        XCTAssertEqual(sim("it is ddi as "), "it is đi á ")
+        XCTAssertEqual(sim("it is ddi <<<as "), "it is as ")
+        XCTAssertEqual(sim("it, <<<<its "), "ít ")
+    }
+
+    /// A guess can be undone both ways: doubling the tone key gives English, and typing the
+    /// same keys again over a word written as English gives Vietnamese.
+    func testTypingAWordAgainGivesTheOtherReading() {
+        XCTAssertEqual(sim("it is as "), "it is as ")
+        XCTAssertEqual(sim("it is as <<s "), "it is á ")
+        XCTAssertEqual(sim("it has its <<s "), "it has ít ")
+        XCTAssertEqual(sim("banhs test "), "bánh test ")
+        XCTAssertEqual(sim("banhs test <<<st "), "bánh tét ")
+        XCTAssertEqual(sim("banhs tets "), "bánh tét ")
+        // Only the same word: fixing one English word into another follows the usual rules.
+        XCTAssertEqual(sim("pass <<<st "), "past ")
+        // Only typed over: letters added to the word and taken off again are not a second try.
+        XCTAssertEqual(sim("host. past <ddi<<< "), "host. past ")
+        XCTAssertEqual(sim("us <ddi<<< this "), "us this ")
+        XCTAssertEqual(sim("it has < "), "it has ")
+        XCTAssertEqual(sim("it is as < "), "it is as ")
+        // And back again.
+        XCTAssertEqual(sim("it is as <<s <<ass "), "it is as ")
+        XCTAssertEqual(sim("ass "), "as ")
+    }
+
+    /// A syllable closed by c, ch, p or t carries sắc or nặng. A word that ends without one,
+    /// its marks made by doubled vowels alone, is written as typed.
+    func testWordsLeftWithoutTheirToneAreWrittenAsTyped() {
+        XCTAssertEqual(sim("deep learning, root boot loop keep meet "), "deep learning, root boot loop keep meet ")
+        XCTAssertEqual(sim("chajy data "), "chạy data ")
+        XCTAssertEqual(sim("xuwr lys data "), "xử lý data ")
+        XCTAssertEqual(sim("Deep "), "Deep ")
+        // With its tone it is Vietnamese, wherever the tone key comes.
+        XCTAssertEqual(sim("vieejt vieetj roots toots ddejp ddepj hocj hojc cacs "), "việt việt rốt tốt đẹp đẹp học học các ")
+        // Marks alone, and starts of syllables, are kept: only the closed ones are judged.
+        XCTAssertEqual(sim("dd uw tiee ddi sen soon "), "đ ư tiê đi sen sôn ")
+        // w and dd are Telex keys and nothing else: the word is Vietnamese, short of its tone.
+        XCTAssertEqual(sim("ddat rwc dduwowc "), "đat rưc đươc ")
+        XCTAssertEqual(sim("ddat <j dduwowc <j "), "đạt được ")
+        // The tone can still be added after the word was ended, or the end typed again.
+        XCTAssertEqual(sim("vieet <j "), "việt ")
+        XCTAssertEqual(sim("vieet <<tj "), "việt ")
+        XCTAssertEqual(sim("vieet <<<<eejt "), "việt ")
+        // Going back into such a word otherwise leaves it as it is.
+        XCTAssertEqual(sim("deep <er "), "deeper ")
+        XCTAssertEqual(sim("root < "), "root ")
+        XCTAssertEqual(sim("root <<"), "roo")
+        // Keys that spell a whole syllable are that syllable, typed afresh or typed over.
+        XCTAssertEqual(sim("root <<m "), sim("room "))
+        // A word without marks says it is not Vietnamese: "has" after it is English.
+        XCTAssertEqual(sim("cat has "), "cat has ")
+    }
+
+    /// Letters that run on past any word go straight through, and nothing grows with them.
+    func testLongLetterRunsAreLetGo() {
+        var d = DirectTyper()
+        let letters = Array("abcdefghijklmnopqrstuvwxyz")
+        let limit = d.composer.limit
+        for i in 0..<100_000 {
+            let edit = d.handle(.text(String(letters[i % 26])))
+            XCTAssertEqual(edit, .pass, "key \(i)")
+            if edit != .pass { return }
+            XCTAssertLessThanOrEqual(d.composer.typed.count, limit)
+            XCTAssertLessThanOrEqual(d.before.count, DirectTyper.memory)
+            XCTAssertLessThanOrEqual(d.shown.count, limit)
+        }
+        XCTAssertTrue(d.passing)
+        XCTAssertTrue(d.composer.isEmpty)
+        for i in 0..<100_000 {
+            XCTAssertEqual(d.handle(.backspace), .pass, "backspace \(i)")
+            XCTAssertLessThanOrEqual(d.composer.typed.count, limit)
+        }
+        // After it, typing is as before.
+        XCTAssertEqual(d.handle(.text(" ")), .pass)
+        XCTAssertEqual(run(self.letters("tieng"), &d), Array(repeating: .pass, count: 5))
+        XCTAssertEqual(d.handle(.text("s")), .replace(delete: 3, insert: "éng", thenPass: false))
+    }
+
+    func testLongWordsStayInStepThroughBackspaces() {
+        // What 0.1.1 did with a word of twenty-eight letters, kept: the results below are the
+        // output of its `dau sim`.
+        let long = "averyveryverylongidentifiers"
+        func back(_ n: Int) -> String { String(repeating: "<", count: n) }
+        XCTAssertEqual(sim(long + " "), long + " ")
+        XCTAssertEqual(sim(long + back(23) + "f"), "averyf")
+        XCTAssertEqual(sim(long + back(23) + "s"), "averys")
+        XCTAssertEqual(sim(long + back(27) + "s"), "á")
+        XCTAssertEqual(sim(long + back(12) + "s "), "averyveryverylons ")
+        XCTAssertEqual(sim(long + "s" + back(2)), "averyveryverylongidentifier")
+        // Marks typed before the word grew too long are taken off, as before.
+        XCTAssertEqual(sim("tieengsabcdefghijklmn"), "tieengsabcdefghijklmn")
+        // Over 256 letters the beginning is forgotten: what is left is not taken for a word.
+        let run = String(repeating: "x", count: 300) + "ta"
+        XCTAssertEqual(sim(run + "<" + "as"), String(repeating: "x", count: 300) + "tas")
+        XCTAssertEqual(sim(run + back(297) + "as"), "xxxxxas")
+        XCTAssertEqual(sim(run + back(297) + "as as "), "xxxxxas á ")
     }
 
     func testEnglishModePassesEverything() {

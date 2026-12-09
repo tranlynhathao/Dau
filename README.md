@@ -21,7 +21,7 @@ Dấu chạy trên thanh menu và gõ thẳng vào ứng dụng, cùng cách v�
 - **Gõ ư theo nhiều cách.** `w` đứng riêng ra *ư*. `thw` + `ong` ra *thương*, `giwx` ra *giữ*.
 - **Gõ lặp để huỷ.** Gõ lại phím vừa dùng thì bỏ dấu đó: `ass` ra *as*, `ww` ra *w*.
 - **Sửa được từ đã gõ.** Xoá lùi vào một từ đã gõ xong thì gõ dấu tiếp được ngay. Gõ `a`, dấu cách, xoá, rồi `s` thì ra *á*. Một từ bị gõ nhầm cũng nhận dấu lại sau khi xoá phần nhầm.
-- **Từ tiếng Anh giữ nguyên.** Từ không thể là tiếng Việt thì giữ như gõ (`commit`, `status`, `class`). Những từ tiếng Anh dễ bị Telex đổi (`test`, `pass`, `data`) được trả lại khi hết từ. Từ vừa là tiếng Anh vừa là tiếng Việt (`is`/`í`, `of`/`ò`, `has`/`há`) đi theo các từ đứng trước: `this is a test` giữ tiếng Anh, `đi ò` giữ tiếng Việt. Gõ đúp phím dấu luôn ra chữ tiếng Anh (`hass` → `has`). Thêm từ của bạn vào `~/.config/dau/english.txt`, mỗi dòng một từ; những từ này luôn là tiếng Anh.
+- **Từ tiếng Anh giữ nguyên.** Từ không thể là tiếng Việt thì giữ như gõ (`commit`, `status`, `class`). Những từ tiếng Anh dễ bị Telex đổi (`test`, `pass`, `data`) được trả lại khi hết từ. Từ kết thúc bằng `c`, `ch`, `p`, `t` mà hết từ vẫn chưa có dấu thanh, và chỉ mang dấu do gõ đúp nguyên âm, cũng được trả lại như gõ: `deep`, `root`, `keep`. Nếu đó là từ tiếng Việt gõ thiếu dấu thì xoá lùi rồi gõ thêm: `vieet`, dấu cách, xoá, `j` ra *việt*. Từ vừa là tiếng Anh vừa là tiếng Việt (`is`/`í`, `of`/`ò`, `has`/`há`) đi theo các từ đứng trước: `this is a test` giữ tiếng Anh, `đi ò` giữ tiếng Việt. `as` và `its` là `á` và `ít`, kể cả ở đầu dòng hay sau một từ mượn (`cái harness á`, `model ít tham số`); chúng chỉ là tiếng Anh giữa câu tiếng Anh (`it is as`, `it has its own`). Gõ đúp phím dấu luôn ra chữ tiếng Anh (`hass` → `has`). Ngược lại, một từ đã ra tiếng Anh mà bạn cần tiếng Việt thì xoá lùi vào từ đó và gõ lại đúng các phím vừa xoá: `bánh test`, xoá `st`, gõ lại `st` ra *bánh tét*. Thêm từ của bạn vào `~/.config/dau/english.txt`, mỗi dòng một từ; những từ này luôn là tiếng Anh.
 - **Nhớ chế độ theo từng ứng dụng.** Đổi Việt/Anh bằng <kbd>⌥</kbd> + <kbd>.</kbd>. Thanh menu hiện **V** khi gõ tiếng Việt, **E** khi gõ tiếng Anh.
 - **Dấu kiểu cũ hay kiểu mới.** Kiểu cũ (*hòa, thủy*) là mặc định, kiểu mới (*hoà, thuỷ*) chọn trong menu.
 - **Tự đứng ngoài khi cần.** Dấu không làm gì khi đang chọn một bộ gõ khác của macOS (ví dụ Pinyin), và không đọc được phím trong ô mật khẩu (macOS chặn mọi bộ gõ ở đó).
@@ -64,7 +64,7 @@ dau vi | en | toggle   đổi chế độ cho ứng dụng đang dùng
 dau hold | release     tạm gõ tiếng Anh rồi trả lại (Neovim normal mode)
 dau reload             đọc lại ~/.config/dau/english.txt
 dau status             vi / en
-dau bench              đo thời gian xử lý mỗi phím
+dau bench [số vòng]    đo thời gian lõi Telex xử lý mỗi phím
 dau type <phím>        in ra chữ mà các phím Telex tạo thành
 dau sim <phím>         mô phỏng gõ vào một ô chữ; < là xoá lùi
 ```
@@ -89,6 +89,7 @@ Cần Xcode 16 (Swift 5.10 trở lên) và macOS 13 trở lên.
 
 ```sh
 swift test               # bộ test của lõi Telex
+swift run -c release DauApp --bench   # đo cả đường xử lý một phím trong ứng dụng, không theo dõi bàn phím
 scripts/install.sh       # build và cài vào ~/Applications, lệnh dau vào ~/.local/bin (*)
 scripts/package.sh 0.1.0 # tạo dist/Dau.zip, dist/Dau.dmg (universal)
 ```

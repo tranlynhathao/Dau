@@ -2,6 +2,13 @@ import AppKit
 import ApplicationServices
 import DauEngine
 
+// `Dau --bench [rounds]` times the handling of a key and checks the events it makes, then
+// leaves: no tap, no menu bar item, nothing sent.
+if let flag = CommandLine.arguments.firstIndex(of: "--bench") {
+    let rounds = CommandLine.arguments.dropFirst(flag + 1).first.flatMap { Int($0) } ?? 200
+    exit(Typist.bench(rounds: max(1, rounds)) ? 0 : 1)
+}
+
 // Dấu runs in the menu bar and types for every application. Watching the keyboard needs
 // Accessibility access: ask once, then keep trying until it is granted.
 let app = NSApplication.shared
@@ -26,4 +33,9 @@ if !Typist.shared.start() {
 NotificationCenter.default.addObserver(
     forName: NSApplication.willTerminateNotification, object: nil, queue: .main
 ) { _ in Log.shared.set(false) }
+// A plain `kill` (the installer, a logout) is an ordinary quit, with the same clean-up.
+signal(SIGTERM, SIG_IGN)
+let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+stop.setEventHandler { NSApp.terminate(nil) }
+stop.resume()
 app.run()

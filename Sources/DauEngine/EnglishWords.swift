@@ -5,8 +5,9 @@ import Foundation
 /// that cannot be Vietnamese stays as typed anyway ("commit", "status", "nvim").
 ///
 /// Words whose Telex form is common Vietnamese are left out on purpose: "six" (sĩ), "max" (mã),
-/// "mix" (mĩ), "set" (sét), "box" (bõ), "as" (á), "its" (ít). Add your own in
-/// ~/.config/dau/english.txt, one word per line.
+/// "mix" (mĩ), "set" (sét), "box" (bõ). A word on the list that also spells a whole Vietnamese
+/// syllable ("as" / "á", "its" / "ít") is settled by the words before it: see `prefersEnglish`.
+/// Add your own in ~/.config/dau/english.txt, one word per line.
 public struct EnglishWords: Sendable {
     public static let builtIn: Set<String> = [
         "is", "if", "of", "or", "us", "as", "its", "this", "own", "yes", "has", "was", "his", "hers", "does",
@@ -33,20 +34,36 @@ public struct EnglishWords: Sendable {
     public static let alwaysEnglish: Set<String> = ["test"]
 
     /// Built-in words whose Vietnamese reading is common enough to win when nothing around
-    /// says English ("há miệng", "hí hửng").
-    public static let leansVietnamese: Set<String> = ["has", "his", "its"]
+    /// says English ("á", "há miệng", "hí hửng").
+    public static let leansVietnamese: Set<String> = ["as", "has", "his", "its"]
+
+    /// Built-in words that are everyday Vietnamese ("á", "ít"): they stay Vietnamese after an
+    /// English term too ("cái harness á", "model ít tham số"), and turn English only inside
+    /// English prose ("it is as", "it has its own").
+    public static let everydayVietnamese: Set<String> = ["as", "its"]
+
+    /// Built-in words that are English grammar, not terms a Vietnamese sentence borrows: after
+    /// one of them the text is English prose. A term ("test", "folder", "figure") is not.
+    public static let grammar: Set<String> = [
+        "is", "if", "of", "or", "us", "as", "its", "this", "own", "has", "was", "his", "hers",
+        "does", "goes", "are", "were", "have", "here", "there", "where", "must", "more", "most",
+        "never", "ever", "every",
+    ]
 
     /// Plain words that spell a Vietnamese syllable but are almost never one on their own:
     /// after them, a word that could be either is taken as English ("it has its own").
     public static let englishCues: Set<String> = ["it", "on", "at", "by", "my", "he", "own"]
 
-    public var words: Set<String>
+    public private(set) var words: Set<String>
     /// The user's own words (~/.config/dau/english.txt): always English.
-    public var user: Set<String>
+    public private(set) var user: Set<String>
+    /// Length of the longest word on the list: a longer word is not on it.
+    public private(set) var longest: Int
 
     public init(extra: Set<String> = []) {
         user = Set(extra.map { $0.lowercased() })
         words = Self.builtIn.union(user)
+        longest = words.reduce(0) { max($0, $1.count) }
     }
 
     /// How an English word that also spells a Vietnamese syllable is settled.
@@ -56,6 +73,7 @@ public struct EnglishWords: Sendable {
         switch context {
         case .english: return true
         case .vietnamese: return false
+        case .term: return !Self.everydayVietnamese.contains(w)
         case .unknown: return !Self.leansVietnamese.contains(w)
         }
     }
@@ -78,5 +96,9 @@ public struct EnglishWords: Sendable {
 public enum Language: Sendable {
     case unknown
     case vietnamese
+    /// English prose: the word before is English grammar ("it", "is", "has").
     case english
+    /// A word that is not Vietnamese and is not English grammar: a name or a term, as often
+    /// inside a Vietnamese sentence ("cái harness") as inside an English one.
+    case term
 }

@@ -6,6 +6,7 @@
 # copy it replaces, and swaps the new app in so a failure leaves the old one in place.
 # DAU_DIR picks the folder (default /Applications, or ~/Applications when that is not writable);
 # DAU_NO_OPEN and DAU_NO_LINK skip starting the app and linking `dau` into ~/.local/bin.
+# One install runs at a time, and an install that died half way is put right by the next one.
 set -euo pipefail
 
 repo="https://github.com/tranlynhathao/Dau"
@@ -40,8 +41,29 @@ else dir="$HOME/Applications"; fi
 mkdir -p "$dir"
 dest="$dir/Dau.app"
 
-# Quit the copy being replaced (found by its path), and wait until it is gone.
-pid=$(pgrep -f "^$dest/Contents/MacOS/Dau\$" || true)
+# One install at a time. A lock whose owner is gone (a run that died) is taken over.
+lock="$dir/.Dau.install.lock"
+if ! mkdir "$lock" 2>/dev/null; then
+  owner=$(cat "$lock/pid" 2>/dev/null || true)
+  if [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; then busy=yes
+  elif [ -z "$owner" ] && [ -z "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then busy=yes  # being made right now
+  else busy=""; fi
+  if [ -z "$busy" ]; then rm -rf "$lock"; mkdir "$lock" 2>/dev/null || busy=yes; fi
+  if [ -n "$busy" ]; then
+    echo "Another install of Dấu is running. If none is, remove $lock and run this again." >&2
+    exit 1
+  fi
+fi
+echo $$ > "$lock/pid"
+trap 'rm -rf "$tmp" "$lock"' EXIT
+
+# A run that died between the two renames below left the old app aside: put it back first.
+if [ ! -e "$dest" ] && [ -e "$dir/.Dau.app.old" ]; then mv "$dir/.Dau.app.old" "$dest"; fi
+
+# Quit the copy being replaced, found by the exact path of its executable (the path is not a
+# pattern), and wait until it is gone. Dấu treats this signal as an ordinary quit.
+exe=$(printf '%s' "$dest/Contents/MacOS/Dau" | sed 's/[][\\.*^$+?(){}|]/\\&/g')
+pid=$(pgrep -f "^$exe\$" || true)
 if [ -n "$pid" ]; then
   echo "Quitting the running Dấu…"
   kill -TERM $pid 2>/dev/null || true
@@ -55,11 +77,11 @@ fi
 # Swap: the new app next to the old one, then two renames; the old one comes back on failure.
 rm -rf "$dir/.Dau.app.new" "$dir/.Dau.app.old"
 ditto "$new" "$dir/.Dau.app.new"
-[ -e "$dest" ] && mv "$dest" "$dir/.Dau.app.old"
+if [ -e "$dest" ]; then mv "$dest" "$dir/.Dau.app.old"; fi
 if mv "$dir/.Dau.app.new" "$dest"; then
   rm -rf "$dir/.Dau.app.old"
 else
-  [ -e "$dir/.Dau.app.old" ] && mv "$dir/.Dau.app.old" "$dest"
+  if [ -e "$dir/.Dau.app.old" ]; then mv "$dir/.Dau.app.old" "$dest"; fi
   echo "Could not put the new app in place; the old one is unchanged." >&2
   exit 1
 fi
